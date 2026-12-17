@@ -8,6 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '~/components/ui
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Skeleton } from '~/components/ui/skeleton';
 import { ChatComposer, composerActionClass, composerIconClass } from '~/components/chat-composer';
+import { EmojiPicker } from '~/components/EmojiPicker';
 import LinkifiedText from '~/components/LinkifiedText';
 import RenderAttachment from '~/components/RenderAttachment';
 import { useAuth } from '~/context/AuthContext';
@@ -30,6 +31,8 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 	const bottomRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
+	// Stores the cursor position after inserting an emoji.
+    const pendingCursorRef = useRef<number | null>(null);
 	const imageRef = useRef<HTMLInputElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const videoRef = useRef<HTMLInputElement>(null);
@@ -44,6 +47,22 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 		const last = messages[messages.length - 1];
 		if (stickToBottom.current || last?.sender === user?._id) el.scrollTop = el.scrollHeight;
 	}, [messages, uploads, partnerTyping, loading, user?._id]);
+
+	// Restore the textarea cursor after React updates the message.
+useLayoutEffect(() => {
+    const cursorPosition = pendingCursorRef.current;
+
+    if (cursorPosition === null) return;
+
+    const textarea = messageInputRef.current;
+
+    if (textarea) {
+        textarea.focus();
+        textarea.setSelectionRange(cursorPosition, cursorPosition);
+    }
+
+    pendingCursorRef.current = null;
+}, [newMessage]);
 
 	// ---- Voice notes ----
 	// Recorded in the browser's own format (WebM in Chrome, MP4 in Safari) and named so, so it plays everywhere.
@@ -214,6 +233,29 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 			messageInputRef.current?.focus();
 		}
 	};
+	// Insert an emoji exactly where the cursor is positioned.
+const handleEmojiSelect = (emoji: string) => {
+    const textarea = messageInputRef.current;
+
+    // Get the current cursor and selected text positions.
+    const start = textarea?.selectionStart ?? newMessage.length;
+    const end = textarea?.selectionEnd ?? newMessage.length;
+
+    // Replace selected text with the chosen emoji.
+    const updatedMessage =
+        newMessage.slice(0, start) +
+        emoji +
+        newMessage.slice(end);
+
+    // Remember where the cursor should move after React renders.
+    pendingCursorRef.current = start + emoji.length;
+
+    setNewMessage(updatedMessage);
+
+    if (updatedMessage.trim()) {
+        notifyTyping();
+    }
+};
 
 	return (
 		<div className='flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-gray-50 md:h-full'>
@@ -419,6 +461,11 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 									</DropdownMenuItem>
 								</DropdownMenuContent>
 							</DropdownMenu>
+							{/* Emoji picker button */}
+<EmojiPicker
+    onEmojiSelect={handleEmojiSelect}
+    disabled={!partner || recording}
+/>
 							{recording && (
 								<>
 									<Button variant='ghost' size='icon' type='button' aria-label='Discard recording' title='Discard recording' onClick={cancelRecording} className={`${composerIconClass} text-red-500 hover:text-red-600`}>
